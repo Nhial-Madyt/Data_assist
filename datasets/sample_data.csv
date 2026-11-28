@@ -1,0 +1,11 @@
+ID,Product,Region,Quantity,Revenue
+1,Fertilizer,Calgary,100,5000
+2,Seeds,Saskatoon,80,3200
+3,Fertilizer,Edmonton,90,4100
+4,Seeds,Calgary,70,2800
+5,Nutrients,Regina,120,6200
+6,Fertilizer,Calgary,,4500
+7,Seeds,Edmonton,60,
+8,Nutrients,,100,5000
+9,Fertilizer,Regina,85,4250
+9,Fertilizer,Regina,85,4250
