@@ -1,5 +1,12 @@
 import streamlit as st
 from services.data_loader import load_data
+from services.data_validator import (
+    detect_missing_values,
+    detect_duplicates,
+    calculate_completeness,
+    get_data_types,
+    generate_quality_summary
+)
 
 st.set_page_config(
     page_title="My Streamlit App",
@@ -57,6 +64,44 @@ elif page == "Upload Data":
             st.error(f"Error loading data: {e}")
 elif page == "Data Quality":
     st.title("Data Quality Assessment")
+    if 'dataset' not in st.session_state:
+        st.warning("Please upload a dataset first.")
+    else:
+        df = st.session_state['dataset']
+        quality_summary = generate_quality_summary(df)
+
+        col1, col2,col3,col4 =st.columns(4)
+        with col1:
+            st.metric("Total Rows", quality_summary["total_rows"])
+        with col2:
+            st.metric("Total Columns", quality_summary["total_columns"])
+        with col3:
+            st.metric("Missing Values", quality_summary["missing_values"])
+        with col4:
+            st.metric("Duplicate Rows", quality_summary["duplicate_rows"])
+
+        # Display completeness
+        st.subheader("Data Completeness")
+        completeness = quality_summary["completeness"]
+        st.metric("Completeness (%)", f"{completeness}%")
+        st.progress(completeness / 100)
+        #missing valuee
+        st.subheader("Missing Values")
+        missing_values = detect_missing_values(df)
+        st.dataframe(missing_values.to_frame(name="Missing Values Count"))
+        st.bar_chart(missing_values)
+        #duplicates
+        st.subheader("Duplicate Rows")
+        duplicates = detect_duplicates(df)
+        if duplicates.empty:
+            st.success("No duplicate rows found.")
+        else:
+            st.warning(f"Found {len(duplicates)} duplicate rows.")
+            st.dataframe(duplicates)
+
+        # Display data types
+        st.subheader("Data Types")
+        st.dataframe(get_data_types(df).to_frame(name="Data Type"))
 elif page == "Analytics":
     st.title("AI-Powered Analytics")
 elif page == "AI Assistant":
