@@ -1,5 +1,6 @@
 import pandas as pd
 import plotly.express as px
+import re # this is for regular expressions, used in get_identifier_columns function
 
 def get_numerical_summary(df):
     numeric_df = df.select_dtypes(include="number")
@@ -23,10 +24,37 @@ def get_categorical_summary(df):
 
     return summary
 
+
+def get_identifier_columns(df):
+    identifiers = []
+
+    for column in df.columns:
+
+        name = str(column).strip().lower()
+        name = re.sub(r"[\s-]+", "_", name)
+
+        if (
+            name == "id"
+            or name.startswith("id_")
+            or name.endswith("_id")
+        ):
+            identifiers.append(column)
+
+    return identifiers
+
 def get_numerical_columns(df):
-    return df.select_dtypes(
-        include ='number'
-    ).columns.tolist()
+
+    numerical_columns = (
+        df.select_dtypes(include="number")
+        .columns.tolist()
+    )
+
+    identifier_columns = get_identifier_columns(df)
+
+    return [
+        column for column in numerical_columns
+        if column not in identifier_columns
+    ]
 
 def get_categorical_columns(df):
     return df.select_dtypes(include = ["object","string","category"]).columns.tolist()

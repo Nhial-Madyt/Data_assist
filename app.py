@@ -1,4 +1,5 @@
 import streamlit as st
+import plotly.express as px
 from services.data_loader import load_data
 from services.data_validator import (
     detect_missing_values,
@@ -8,6 +9,8 @@ from services.data_validator import (
     generate_quality_summary
 )
 from services.data_cleaner import clean_dataset, detect_completely_empty_rows
+
+from services.insights import generate_all_insights
 
 from services.analytics import (
     get_numerical_summary,
@@ -41,24 +44,195 @@ page  = st.sidebar.radio(
 )
 
 if page == "Overview":
-    st.title("Welcome to Data Assistant AI")
-    st.write(
-        "An intelligent platform for data integration,"
-        "data quality management, and AI-powered analytics."
+
+    st.title("DataAssist AI")
+
+    st.caption(
+        "Intelligent Data Integration, Cleaning "
+        "and Analytics Platform"
     )
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.subheader("Data Integration ")
-        st.write("Upload and explore structured datasets")
+    if "dataset" not in st.session_state:
 
-    with col2:
-        st.subheader("Data Quality")
-        st.write("Assess and improve the quality of your data")
+        st.info(
+            "Welcome! Upload a CSV or Excel dataset "
+            "from the Upload Data page to get started."
+        )
 
-    with col3:
-        st.subheader("AI Analytics")
-        st.write("Generate intelligent insights and reports from data")
+        st.subheader("Platform Features")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.markdown("### Data Quality")
+            st.write(
+                "Identify missing values, duplicate "
+                "records and data quality issues."
+            )
+
+            st.markdown("### Data Cleaning")
+            st.write(
+                "Clean, transform and prepare datasets."
+            )
+
+        with col2:
+            st.markdown("### Data Analytics")
+            st.write(
+                "Explore statistics, interactive charts "
+                "and potential outliers."
+            )
+
+            st.markdown("### AI Assistant")
+            st.write(
+                "Ask questions and receive intelligent "
+                "insights about your data. Coming soon."
+            )
+
+    else:
+
+        st.subheader("Dataset Overview")
+
+        dataset_options = ["Original Dataset"]
+
+        if "cleaned_dataset" in st.session_state:
+            dataset_options.append("Cleaned Dataset")
+
+        selected_dataset = st.selectbox(
+            "Select dataset",
+            dataset_options,
+            key="overview_dataset"
+        )
+
+        if selected_dataset == "Cleaned Dataset":
+            df = st.session_state["cleaned_dataset"]
+        else:
+            df = st.session_state["dataset"]
+
+        summary = generate_quality_summary(df)
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        with col1:
+            st.metric(
+                "Total Records",
+                summary["total_rows"]
+            )
+
+        with col2:
+            st.metric(
+                "Total Columns",
+                summary["total_columns"]
+            )
+
+        with col3:
+            st.metric(
+                "Missing Values",
+                summary["missing_values"]
+            )
+
+        with col4:
+            st.metric(
+                "Duplicate Records",
+                summary["duplicate_rows"]
+            )
+
+        st.subheader("Data Completeness")
+
+        completeness = summary["completeness"]
+
+        st.progress(completeness / 100)
+
+        st.write(
+            f"Dataset completeness: {completeness:.2f}%"
+        )
+
+        numerical_columns = get_numerical_columns(df)
+
+        categorical_columns = get_categorical_columns(df)
+
+        other_columns = (
+            len(df.columns)
+            - len(numerical_columns)
+            - len(categorical_columns)
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+
+            st.subheader("Column Types")
+
+            fig = px.pie(
+                names=[
+                    "Numerical",
+                    "Categorical",
+                    "Other"
+                ],
+                values=[
+                    len(numerical_columns),
+                    len(categorical_columns),
+                    other_columns
+                ],
+                hole=0.5
+            )
+
+            st.plotly_chart(
+                fig,
+                width="stretch"
+            )
+
+        with col2:
+
+            st.subheader("Missing Values")
+
+            missing_values = detect_missing_values(df)
+
+            missing_values = missing_values[
+                missing_values > 0
+            ]
+
+            if missing_values.empty:
+
+                st.success("No missing values detected.")
+
+            else:
+
+                missing_df = (
+                    missing_values
+                    .rename_axis("Column")
+                    .reset_index(name="Missing Values")
+                )
+
+                fig = px.bar(
+                    missing_df,
+                    x="Column",
+                    y="Missing Values",
+                    color="Column"
+                )
+
+                st.plotly_chart(
+                    fig,
+                    width="stretch"
+                )
+
+        st.divider()
+        st.subheader("Key Insights")
+
+        insights = generate_all_insights(df)
+
+        for message in insights["quality"][:5]:
+            st.write(f"- {message}")
+
+        for message in insights["outliers"][:3]:
+            st.warning(message)
+
+        st.divider()
+        st.subheader("Dataset Preview")
+
+        st.dataframe(
+            df.head(5),
+            width="stretch"
+        )
 
 elif page == "Upload Data":
     st.title("Upload Your Data")
@@ -70,7 +244,7 @@ elif page == "Upload Data":
             st.session_state.pop("cleaned_dataset", None)  # Remove cleaned dataset if it exists
             st.success("Data loaded successfully!")
             st.subheader("Dataset Preview")
-            st.dataframe(df.head(10)) # Display the first 10 rows of the DataFrame
+            st.dataframe(df.head(10), width="stretch") # Display the first 10 rows of the DataFrame
             col1, col2 = st.columns(2)
             with col1:
                 st.metric("Total Rows", df.shape[0])
@@ -496,6 +670,36 @@ elif page == "Analytics":
 
         except ValueError as e:
             st.error(str(e))
+
+        st.divider()
+        st.divider()
+    st.subheader("Automatic Data Insights")
+
+    if st.button("Generate Insights"):
+
+        st.session_state["insights"] = generate_all_insights(df)
+        st.session_state["insights_source"] = df.copy()
+
+    if (
+    "insights" in st.session_state
+    and st.session_state["insights_source"].equals(df)
+    ):
+
+        insights = st.session_state["insights"]
+
+        for category, messages in insights.items():
+
+            with st.expander(
+                category.capitalize() + " Insights",
+                expanded=True
+            ):
+
+                if not messages:
+                    st.info("No insights to report.")
+
+                else:
+                    for message in messages:
+                        st.write(f"- {message}")
 
        
 elif page == "AI Assistant":

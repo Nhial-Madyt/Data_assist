@@ -87,3 +87,73 @@ def generate_numerical_insights(df):
         )
 
     return insights
+
+def generate_categorical_insights(df):
+    insights = []
+
+    categorical_columns = get_categorical_columns(df)
+
+    for column in categorical_columns:
+
+        values = df[column].dropna()
+
+        if values.empty:
+            continue
+
+        counts = values.value_counts()
+
+        most_common = counts.index[0]
+        frequency = counts.iloc[0]
+
+        percentage = frequency / len(values) * 100
+
+        unique_values = values.nunique()
+
+        insights.append(
+            f"'{column}' contains {unique_values} "
+            f"unique values. The most common value is "
+            f"'{most_common}', appearing {frequency} "
+            f"times ({percentage:.2f}%)."
+        )
+
+    return insights
+
+def generate_outlier_insights(df):
+    insights = []
+
+    numerical_columns = get_numerical_columns(df)
+
+    for column in numerical_columns:
+
+        values = df[column].dropna()
+
+        if len(values) < 4:
+            continue
+
+        outliers = detect_outliers(df, column)
+
+        if not outliers.empty:
+
+            percentage = len(outliers) / len(values) * 100
+
+            insights.append(
+                f"'{column}' contains {len(outliers)} "
+                f"potential outliers "
+                f"({percentage:.2f}% of valid values)."
+            )
+
+    return insights
+
+def generate_all_insights(df):
+
+    return {
+        "overview": generate_overview_insights(df),
+
+        "quality": generate_quality_insights(df),
+
+        "numerical": generate_numerical_insights(df),
+
+        "categorical": generate_categorical_insights(df),
+
+        "outliers": generate_outlier_insights(df)
+    }
