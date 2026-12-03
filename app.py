@@ -8,6 +8,20 @@ from services.data_validator import (
     generate_quality_summary
 )
 from services.data_cleaner import clean_dataset, detect_completely_empty_rows
+
+from services.analytics import (
+    get_numerical_summary,
+    get_categorical_summary,
+    get_numerical_columns,
+    get_categorical_columns,
+    create_bar_chart,
+    create_histogram,
+    create_pie_chart,
+    create_scatter_plot,
+    create_box_plot,
+    detect_outliers,
+    get_outlier_summary
+)
 st.set_page_config(
     page_title="My Streamlit App",
     page_icon=":rocket:",
@@ -237,7 +251,253 @@ elif page == "Data Cleaning":
                 mime="text/csv"
             )
 elif page == "Analytics":
-    st.title("AI-Powered Analytics")
+    st.title("Data Analytics")
+
+    if "dataset" not in st.session_state:
+        st.warning("Please upload a dataset first.")
+
+    else:
+        dataset_options = ["Original Dataset"]
+
+        if "cleaned_dataset" in st.session_state:
+            dataset_options.append("Cleaned Dataset")
+
+        selected_dataset = st.selectbox(
+            "Select dataset to analyze",
+            dataset_options
+        )
+
+        if selected_dataset == "Cleaned Dataset":
+            df = st.session_state["cleaned_dataset"]
+        else:
+            df = st.session_state["dataset"]
+
+        st.subheader("Dataset Preview")
+        st.dataframe(df.head(10))
+
+        st.subheader("Numerical Summary")
+
+        numerical_summary = get_numerical_summary(df)
+
+        if numerical_summary.empty:
+            st.info("No numerical columns found.")
+        else:
+            st.dataframe(numerical_summary)
+
+        st.subheader("Categorical Summary")
+
+        categorical_summary = get_categorical_summary(df)
+
+        if categorical_summary.empty:
+            st.info("No categorical columns found.")
+        else:
+            st.dataframe(categorical_summary)
+
+        st.subheader("Data Visualization")
+        numerical_column = get_numerical_columns(df)
+        categorical_column = get_categorical_columns(df)
+        chart_type = st.selectbox(
+            "Select chart type",
+            [
+                "Bar Chart",
+                "Histogram",
+                "Pie Chart",
+                "Scatter Plot",
+                "Box Plot"
+            ]
+        )
+        if chart_type == "Bar Chart":
+
+            if not categorical_column or not numerical_column:
+                st.warning(
+                    "Bar charts require numerical and "
+                    "categorical columns."
+                )
+
+            else:
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    x_column = st.selectbox(
+                        "Select categorical column",
+                        categorical_column
+                    )
+
+                with col2:
+                    y_column = st.selectbox(
+                        "Select numerical column",
+                        numerical_column
+                    )
+
+                fig = create_bar_chart(df, x_column, y_column)
+
+                st.plotly_chart(fig, width="stretch")
+
+        elif chart_type == "Histogram":
+            if not numerical_column:
+                st.warning("Histograms require numerical columns.")
+
+            else:
+                column = st.selectbox(
+                    "Select numerical column",
+                    numerical_column
+                ) # 
+
+                bins = st.slider(
+                    "Select number of bins",
+                    min_value=5,
+                    max_value=100,
+                    value=20
+                )
+
+                fig = create_histogram(df, column, bins)
+
+                st.plotly_chart(fig, width="stretch")
+        elif chart_type == "Pie Chart":
+            if not categorical_column:
+                st.warning("Pie charts require categorical columns.")
+
+            else:
+                column = st.selectbox(
+                    "Select categorical column",
+                    categorical_column
+                )
+
+                fig = create_pie_chart(df, column)
+
+                st.plotly_chart(fig,width= "stretch")
+        elif chart_type == "Scatter Plot":
+            if len(numerical_column) < 2:
+                st.warning(
+                    "Scatter plots require at least two numerical columns."
+                )
+
+            else:
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    x_column = st.selectbox(
+                        "Select X-axis numerical column",
+                        numerical_column
+                    )
+
+                with col2:
+                    y_column = st.selectbox(
+                        "Select Y-axis numerical column",
+                        [col for col in numerical_column if col != x_column]
+                    )
+
+                fig = create_scatter_plot(df, x_column, y_column)
+
+                st.plotly_chart(fig, width="stretch")
+        elif chart_type == "Box Plot":
+            if not numerical_column:
+                st.warning("Box plots require numerical columns.")
+
+            else:
+                column = st.selectbox(
+                    "Select numerical column",
+                    numerical_column
+                )
+
+                fig = create_box_plot(df, column)
+
+                st.plotly_chart(fig, width="stretch")
+        st.divider()
+        st.subheader("Outlier Detection")
+
+        numerical_columns = get_numerical_columns(df)
+
+        if not numerical_columns:
+            st.info("No numerical columns available.")
+
+        else:
+            selected_column = st.selectbox(
+            "Select column for outlier detection",
+            numerical_columns
+        )
+
+        multiplier = st.slider(
+            "IQR Multiplier",
+            min_value=0.5,
+            max_value=3.0,
+            value=1.5,
+            step=0.5
+        )
+
+        try:
+            outliers = detect_outliers(
+                df, selected_column, multiplier
+            )
+
+            summary = get_outlier_summary(
+                df, selected_column, multiplier
+            )
+
+            col1, col2, col3 = st.columns(3)
+
+            with col1:
+                st.metric(
+                    "Total Values",
+                    summary["total_values"]
+                )
+
+            with col2:
+                st.metric(
+                    "Detected Outliers",
+                    summary["outlier_count"]
+                )
+
+            with col3:
+                st.metric(
+                    "Outlier Percentage",
+                    f"{summary['outlier_percentage']}%"
+                )
+
+            col4, col5, col6 = st.columns(3)
+
+            with col4:
+                st.metric(
+                    "Lower Bound",
+                    summary["lower_bound"]
+                )
+
+            with col5:
+                st.metric(
+                    "Upper Bound",
+                    summary["upper_bound"]
+                )
+
+            with col6:
+                st.metric("IQR", summary["iqr"])
+
+            if summary["iqr"] == 0:
+                st.info(
+                    "The IQR is zero. Interpret detected "
+                    "outliers carefully."
+                )
+
+            if outliers.empty:
+                st.success("No outliers detected.")
+
+            else:
+                st.warning(
+                    f"Found {len(outliers)} potential outliers."
+                )
+
+                st.dataframe(outliers)
+
+                st.download_button(
+                    label="Download Outlier Records",
+                    data=outliers.to_csv(index=False),
+                    file_name="outliers.csv",
+                    mime="text/csv"
+                )
+
+        except ValueError as e:
+            st.error(str(e))
+
+       
 elif page == "AI Assistant":
     st.title("AI Assistant")
 elif page == "Reports":
