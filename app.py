@@ -28,6 +28,12 @@ from services.analytics import (
 )
 
 from services.ai_service import ask_ai
+from services.ai_service import ask_ai_with_tools
+
+from services.privacy import (
+    detect_sensitive_columns,
+    create_ai_safe_dataset
+)
 
 from openai import (
     AuthenticationError,
@@ -719,7 +725,7 @@ elif page == "AI Assistant":
 
     st.caption(
         "Ask questions and discover insights "
-        "about your dataset."
+        "using AI-powered analytical tools."
     )
 
     if "dataset" not in st.session_state:
@@ -728,11 +734,10 @@ elif page == "AI Assistant":
 
     else:
 
-        # 1. Dataset selection
-
         dataset_options = ["Original Dataset"]
 
         if "cleaned_dataset" in st.session_state:
+
             dataset_options.append("Cleaned Dataset")
 
         selected_dataset = st.selectbox(
@@ -742,71 +747,165 @@ elif page == "AI Assistant":
         )
 
         if selected_dataset == "Cleaned Dataset":
+
             df = st.session_state["cleaned_dataset"]
+
         else:
+
             df = st.session_state["dataset"]
 
         st.caption(
             f"{len(df):,} records | "
             f"{len(df.columns)} columns"
+
         )
-
-        # 2. Initialize conversation history
-
-        if "ai_messages" not in st.session_state:
-            st.session_state["ai_messages"] = []
-
-        # 3. Detect dataset changes
-
-        if (
+        dataset_changed = (
             "ai_source_df" not in st.session_state
             or "ai_source_name" not in st.session_state
             or st.session_state["ai_source_name"]
                 != selected_dataset
             or not st.session_state["ai_source_df"].equals(df)
+        )
+
+        if dataset_changed:
+
+            st.session_state["ai_source_df"] = df.copy()
+
+            st.session_state["ai_source_name"] = (
+                selected_dataset
+            )
+
+            st.session_state["ai_messages"] = []
+
+            st.session_state["ai_approved_columns"] = []
+
+            st.session_state["ai_consent"] = False
+
+            st.session_state["ai_previous_columns"] = []
+
+        st.subheader("Data Privacy Controls")
+
+        if not df.columns.is_unique:
+
+            st.error(
+                "Resolve duplicate column names "
+                "before using the AI Assistant."
+            )
+
+            st.stop()
+
+        sensitive_columns = detect_sensitive_columns(df)
+
+        eligible_columns = [
+            column
+            for column in df.columns
+            if column not in sensitive_columns
+        ]
+
+        if sensitive_columns:
+
+            st.warning(
+                "Potentially sensitive columns excluded: "
+                + ", ".join(map(str, sensitive_columns))
+            )
+
+        approved_columns = st.multiselect(
+            "Select columns available for AI analysis",
+            options=eligible_columns,
+            key="ai_approved_columns",
+            help=(
+                "Only selected columns will be "
+                "available to the AI analytical engine."
+            )
+        )
+
+        if approved_columns != st.session_state.get(
+            "ai_previous_columns", []
         ):
 
             st.session_state["ai_messages"] = []
 
-            st.session_state["ai_source_df"] = df.copy()
-
-            st.session_state["ai_source_name"] = selected_dataset
-
-            st.session_state["ai_context"] = (
-                build_dataset_context(df)
-            )
-
             st.session_state["ai_consent"] = False
 
-        context = st.session_state["ai_context"]
+            st.session_state["ai_previous_columns"] = (
+                approved_columns.copy()
+            )
 
-        # 4. Context preview and approval
+        if not approved_columns:
+
+            st.info(
+                "Select at least one column "
+                "to enable AI analysis."
+            )
+
+            st.stop()
+
+        excluded_columns = [
+            column
+            for column in df.columns
+            if column not in approved_columns
+        ]
+
+        approved_df = create_ai_safe_dataset(
+            df,
+            excluded_columns=excluded_columns
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Original Columns",
+            len(df.columns)
+        )
+
+        col2.metric(
+            "Approved Columns",
+            len(approved_df.columns)
+        )
+
+        col3.metric(
+            "Excluded Columns",
+            len(df.columns) - len(approved_df.columns)
+        )
+
+        context = build_dataset_context(
+            approved_df
+        )
 
         with st.expander("Preview AI Dataset Context"):
 
-            st.code(context, language="json")
+            st.code(
+                context,
+                language="json"
+            )
 
-        st.info(
-            "Dataset summaries, your questions and recent "
-            "conversation history will be sent to the "
-            "OpenAI API."
+            st.info(
+            "Dataset summaries, analytical results, "
+            "your questions and recent conversation "
+            "history will be sent to the OpenAI API. "
+            "Selected columns may contain confidential "
+            "information that automatic detection misses."
         )
 
         consent = st.checkbox(
-            "I approve sending this information "
-            "to the AI service.",
+            "I approve sharing information from "
+            "the selected columns with the AI service.",
             key="ai_consent"
         )
 
-        # 5. Clear conversation
-
-        if st.button("Clear Conversation"):
+        if not consent:
 
             st.session_state["ai_messages"] = []
 
         st.divider()
 
-        # 6. Display previous messages
+        if "ai_messages" not in st.session_state:
+
+            st.session_state["ai_messages"] = []
+
+        if st.button("Clear Conversation"):
+
+            st.session_state["ai_messages"] = []
 
         for message in st.session_state["ai_messages"]:
 
@@ -814,17 +913,13 @@ elif page == "AI Assistant":
 
                 st.markdown(message["content"])
 
-        # 7. Receive a new question
-
         question = st.chat_input(
             "Ask a question about your dataset...",
             disabled=not consent,
             max_chars=2000
         )
 
-        # 8. Process the question
-
-        if question and question.strip():
+        if question and question.strip() and consent:
 
             with st.chat_message("user"):
 
@@ -834,17 +929,17 @@ elif page == "AI Assistant":
 
                 with st.chat_message("assistant"):
 
-                    with st.spinner("Analyzing your data..."):
+                    with st.spinner(
+                        "Analyzing your dataset..."
+                    ):
 
-                        answer = ask_ai(
+                        answer = ask_ai_with_tools(
                             question,
-                            context,
+                            approved_df,
                             st.session_state["ai_messages"]
                         )
 
                     st.markdown(answer)
-
-                # Save successful conversation turns
 
                 st.session_state["ai_messages"].extend([
                     {
@@ -863,19 +958,26 @@ elif page == "AI Assistant":
 
             except RateLimitError:
 
-                st.error("API rate limit or quota exceeded.")
+                st.error(
+                    "API rate limit or quota exceeded."
+                )
 
             except APIConnectionError:
 
-                st.error("Unable to connect to the AI service.")
+                st.error(
+                    "Unable to connect to the AI service."
+                )
 
             except APIError:
 
-                st.error("The AI service encountered an error.")
+                st.error(
+                    "The AI service encountered an error."
+                )
 
             except ValueError as e:
 
                 st.error(str(e))
+
 elif page == "Reports":
     st.title("Generate Reports")
     
