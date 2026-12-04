@@ -8,6 +8,7 @@ from services.data_validator import (
     get_data_types,
     generate_quality_summary
 )
+from services.context_builder import build_dataset_context
 from services.data_cleaner import clean_dataset, detect_completely_empty_rows
 
 from services.insights import generate_all_insights
@@ -25,6 +26,16 @@ from services.analytics import (
     detect_outliers,
     get_outlier_summary
 )
+
+from services.ai_service import ask_ai
+
+from openai import (
+    AuthenticationError,
+    RateLimitError,
+    APIConnectionError,
+    APIError
+)
+
 st.set_page_config(
     page_title="My Streamlit App",
     page_icon=":rocket:",
@@ -703,7 +714,168 @@ elif page == "Analytics":
 
        
 elif page == "AI Assistant":
-    st.title("AI Assistant")
+
+    st.title("AI Data Assistant")
+
+    st.caption(
+        "Ask questions and discover insights "
+        "about your dataset."
+    )
+
+    if "dataset" not in st.session_state:
+
+        st.warning("Please upload a dataset first.")
+
+    else:
+
+        # 1. Dataset selection
+
+        dataset_options = ["Original Dataset"]
+
+        if "cleaned_dataset" in st.session_state:
+            dataset_options.append("Cleaned Dataset")
+
+        selected_dataset = st.selectbox(
+            "Select dataset",
+            dataset_options,
+            key="ai_dataset"
+        )
+
+        if selected_dataset == "Cleaned Dataset":
+            df = st.session_state["cleaned_dataset"]
+        else:
+            df = st.session_state["dataset"]
+
+        st.caption(
+            f"{len(df):,} records | "
+            f"{len(df.columns)} columns"
+        )
+
+        # 2. Initialize conversation history
+
+        if "ai_messages" not in st.session_state:
+            st.session_state["ai_messages"] = []
+
+        # 3. Detect dataset changes
+
+        if (
+            "ai_source_df" not in st.session_state
+            or "ai_source_name" not in st.session_state
+            or st.session_state["ai_source_name"]
+                != selected_dataset
+            or not st.session_state["ai_source_df"].equals(df)
+        ):
+
+            st.session_state["ai_messages"] = []
+
+            st.session_state["ai_source_df"] = df.copy()
+
+            st.session_state["ai_source_name"] = selected_dataset
+
+            st.session_state["ai_context"] = (
+                build_dataset_context(df)
+            )
+
+            st.session_state["ai_consent"] = False
+
+        context = st.session_state["ai_context"]
+
+        # 4. Context preview and approval
+
+        with st.expander("Preview AI Dataset Context"):
+
+            st.code(context, language="json")
+
+        st.info(
+            "Dataset summaries, your questions and recent "
+            "conversation history will be sent to the "
+            "OpenAI API."
+        )
+
+        consent = st.checkbox(
+            "I approve sending this information "
+            "to the AI service.",
+            key="ai_consent"
+        )
+
+        # 5. Clear conversation
+
+        if st.button("Clear Conversation"):
+
+            st.session_state["ai_messages"] = []
+
+        st.divider()
+
+        # 6. Display previous messages
+
+        for message in st.session_state["ai_messages"]:
+
+            with st.chat_message(message["role"]):
+
+                st.markdown(message["content"])
+
+        # 7. Receive a new question
+
+        question = st.chat_input(
+            "Ask a question about your dataset...",
+            disabled=not consent,
+            max_chars=2000
+        )
+
+        # 8. Process the question
+
+        if question and question.strip():
+
+            with st.chat_message("user"):
+
+                st.markdown(question)
+
+            try:
+
+                with st.chat_message("assistant"):
+
+                    with st.spinner("Analyzing your data..."):
+
+                        answer = ask_ai(
+                            question,
+                            context,
+                            st.session_state["ai_messages"]
+                        )
+
+                    st.markdown(answer)
+
+                # Save successful conversation turns
+
+                st.session_state["ai_messages"].extend([
+                    {
+                        "role": "user",
+                        "content": question
+                    },
+                    {
+                        "role": "assistant",
+                        "content": answer
+                    }
+                ])
+
+            except AuthenticationError:
+
+                st.error("Invalid API credentials.")
+
+            except RateLimitError:
+
+                st.error("API rate limit or quota exceeded.")
+
+            except APIConnectionError:
+
+                st.error("Unable to connect to the AI service.")
+
+            except APIError:
+
+                st.error("The AI service encountered an error.")
+
+            except ValueError as e:
+
+                st.error(str(e))
 elif page == "Reports":
     st.title("Generate Reports")
     

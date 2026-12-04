@@ -5,6 +5,8 @@ import re # this is for regular expressions, used in get_identifier_columns func
 def get_numerical_summary(df):
     numeric_df = df.select_dtypes(include="number")
 
+    identifier_columns = get_identifier_columns(df)
+    numeric_df = numeric_df.drop(columns=identifier_columns, errors='ignore')
     if numeric_df.empty:
         return pd.DataFrame()
 
