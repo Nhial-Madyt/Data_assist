@@ -12,6 +12,7 @@ from services.context_builder import build_dataset_context
 from services.data_cleaner import clean_dataset, detect_completely_empty_rows
 
 from services.insights import generate_all_insights
+from components.ai_cleaning_ui import render_ai_cleaning
 
 from services.analytics import (
     get_numerical_summary,
@@ -320,100 +321,202 @@ elif page == "Data Quality":
 
 
 elif page == "Data Cleaning":
+
     st.title("Data Cleaning")
 
+    st.caption(
+        "Improve dataset quality using manual "
+        "or AI-assisted cleaning."
+    )
+
     if "dataset" not in st.session_state:
+
         st.warning("Please upload a dataset first.")
 
     else:
+
         df = st.session_state["dataset"]
 
-        st.subheader("Original Dataset")
-        st.dataframe(df.head(10))
-
-        st.subheader("Cleaning Options")
-
-        drop_duplicates = st.checkbox(
-            "Remove duplicate records"
+        cleaning_mode = st.radio(
+            "Select Cleaning Mode",
+            [
+                "Manual Cleaning",
+                "AI-Assisted Cleaning"
+            ],
+            horizontal=True,
+            key="cleaning_mode"
         )
 
-        standardize_columns = st.checkbox(
-            "Standardize column names"
-        )
-    
-        drop_empty_columns = st.checkbox(
-            "Remove empty columns"
-        )
+        st.divider()
 
-        drop_empty_rows = st.checkbox(
-            "Remove completely empty rows"
-        )
+        # MANUAL CLEANING
+       
 
-        missing_strategy = st.selectbox(
-        "Handle missing values",
-        ["keep", "drop", "mean", "median"],
-        format_func=lambda option: {
-            "keep": "Keep missing values",
-            "drop": "Remove rows with missing values",
-            "mean": "Fill numeric values with mean",
-            "median": "Fill numeric values with median"
-        }[option]
-        )
+        if cleaning_mode == "Manual Cleaning":
 
-        fill_category = st.checkbox(
-        "Fill missing categorical values"
-        )
+            st.subheader("Original Dataset")
+            st.dataframe(df.head(10))
 
-        const_value = "Unknown"
+            st.subheader("Cleaning Options")
 
-        if fill_category:
-            const_value = st.text_input(
-            "Enter replacement value",
-            value="Unknown"
-        )
-            
-            
-    if st.button("Apply Cleaning"):
-        try:
-            cleaned_df = clean_dataset(
-                df,
-                drop_duplicates=drop_duplicates,
-                missing_strategy=missing_strategy,
-                standardize_columns=standardize_columns,
-                drop_empty_columns=drop_empty_columns,
-                drop_empty_rows=drop_empty_rows,
-                fill_category=fill_category,
-                constant_value=const_value
+            drop_duplicates = st.checkbox(
+                "Remove duplicate records"
             )
 
-            st.session_state["cleaned_dataset"] = cleaned_df
-            st.success("Dataset cleaned successfully!")
+            standardize_columns = st.checkbox(
+                "Standardize column names"
+            )
 
-        except ValueError as e:
-            st.session_state.pop("cleaned_dataset", None)
-            st.error(f"Error cleaning dataset: {e}")
+            drop_empty_columns = st.checkbox(
+                "Remove empty columns"
+            )
 
-    if "cleaned_dataset" in st.session_state:
+            drop_empty_rows = st.checkbox(
+                "Remove completely empty rows"
+            )
+
+            missing_strategy = st.selectbox(
+                "Handle missing values",
+                ["keep", "drop", "mean", "median"],
+                format_func=lambda option: {
+                    "keep": "Keep missing values",
+                    "drop": "Remove rows with missing values",
+                    "mean": "Fill numeric values with mean",
+                    "median": "Fill numeric values with median"
+                }[option]
+            )
+
+            fill_category = st.checkbox(
+                "Fill missing categorical values"
+            )
+
+            const_value = "Unknown"
+
+            if fill_category:
+
+                const_value = st.text_input(
+                    "Enter replacement value",
+                    value="Unknown"
+                )
+
+            if st.button("Apply Cleaning"):
+
+                try:
+
+                    cleaned_df = clean_dataset(
+                        df,
+                        drop_duplicates=drop_duplicates,
+                        missing_strategy=missing_strategy,
+                        standardize_columns=standardize_columns,
+                        drop_empty_columns=drop_empty_columns,
+                        drop_empty_rows=drop_empty_rows,
+                        fill_category=fill_category,
+                        constant_value=const_value
+                    )
+
+                    st.session_state["cleaned_dataset"] = (
+                        cleaned_df
+                    )
+
+                    # Invalidate previous AI cleaning plans
+                    st.session_state.pop(
+                        "ai_cleaning_source", None
+                    )
+
+                    st.session_state.pop(
+                        "ai_cleaning_result", None
+                    )
+
+                    # Invalidate previous AI conversations
+                    st.session_state["ai_messages"] = []
+
+                    st.session_state.pop(
+                        "ai_source_df", None
+                    )
+
+                    st.success(
+                        "Dataset cleaned successfully!"
+                    )
+
+                except ValueError as e:
+
+                    st.error(
+                        f"Error cleaning dataset: {e}"
+                    )
+
+       
+        # AI-ASSISTED CLEANING
+      
+                # AI-ASSISTED CLEANING
+
+        elif cleaning_mode == "AI-Assisted Cleaning":
+
+            source_options = ["Original Dataset"]
+
+            if "cleaned_dataset" in st.session_state:
+
+                source_options.append("Cleaned Dataset")
+
+            selected_source = st.selectbox(
+                "Select Dataset to Clean",
+                source_options,
+                index=len(source_options) - 1,
+                key="ai_cleaning_dataset_selector"
+            )
+
+            if selected_source == "Cleaned Dataset":
+
+                source_df = st.session_state["cleaned_dataset"]
+
+            else:
+
+                source_df = st.session_state["dataset"]
+
+            st.caption(
+                f"Working dataset: {selected_source} | "
+                f"{len(source_df)} records | "
+                f"{len(source_df.columns)} columns"
+            )
+
+            render_ai_cleaning(
+                source_df,
+                selected_source
+            )
+
+        # SHARED CLEANING RESULTS
+
+        if "cleaned_dataset" in st.session_state:
 
             cleaned_df = st.session_state["cleaned_dataset"]
 
-            st.subheader("Cleaned Dataset")
-            st.dataframe(cleaned_df.head(10))
+            st.divider()
+
+            st.subheader("Saved Cleaned Dataset")
+
+            st.dataframe(
+                cleaned_df.head(10),
+                width='stretch'
+            )
+
             st.subheader("Cleaning Results")
 
             before = generate_quality_summary(df)
+
             after = generate_quality_summary(cleaned_df)
 
             col1, col2, col3, col4 = st.columns(4)
 
             with col1:
+
                 st.metric(
                     "Total Rows",
                     after["total_rows"],
-                    after["total_rows"] - before["total_rows"]
+                    after["total_rows"] - before["total_rows"],
+                    delta_color="off"
                 )
 
             with col2:
+
                 st.metric(
                     "Missing Values",
                     after["missing_values"],
@@ -422,6 +525,7 @@ elif page == "Data Cleaning":
                 )
 
             with col3:
+
                 st.metric(
                     "Duplicate Rows",
                     after["duplicate_rows"],
@@ -430,16 +534,23 @@ elif page == "Data Cleaning":
                 )
 
             with col4:
+
                 st.metric(
                     "Completeness",
-                    f"{after['completeness']}%",
-                    f"{after['completeness'] - before['completeness']:.2f} pp"
+                    f"{after['completeness']:.2f}%",
+                    (
+                        f"{after['completeness'] - before['completeness']:.2f} pp"
+                    )
                 )
+
             st.download_button(
                 label="Download Cleaned Dataset",
-                data=cleaned_df.to_csv(index=False),
+                data=cleaned_df.to_csv(
+                    index=False
+                ).encode("utf-8"),
                 file_name="cleaned_dataset.csv",
-                mime="text/csv"
+                mime="text/csv",
+                key="download_saved_cleaned_dataset"
             )
 elif page == "Analytics":
     st.title("Data Analytics")
